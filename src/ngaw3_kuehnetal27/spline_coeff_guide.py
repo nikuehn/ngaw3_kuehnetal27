@@ -12,9 +12,11 @@ import jax.numpy as jnp
 import numpyro
 import numpyro.distributions as dist
 
+import ngaw3_kuehnetal27.spline_coeff as _sc
+
 
 def make_spline_coeff_guide(spline_basis, name, monotonic=None,
-                             init_mu=0.0, init_sigma=-2.3):
+                             init_mu=0.0, init_sigma=-2.3, centered=None):
     """
     Guide component matching `make_spline_coeff` in spline_coeff.py --
     same site names (`mu_{name}`, `sigma_spline_{name}`,
@@ -35,6 +37,8 @@ def make_spline_coeff_guide(spline_basis, name, monotonic=None,
         Initial value (in log space) for the spline smoothness scale.
     """
     n_spline_coefs = spline_basis.shape[1]
+    if centered is None:
+        centered = name in _sc.CENTERED_SPLINES
 
     numpyro.sample(
         f"mu_{name}",
@@ -50,24 +54,23 @@ def make_spline_coeff_guide(spline_basis, name, monotonic=None,
     )
 
     if monotonic in ("increasing", "decreasing"):
+        # centered: the increments themselves (init exp(init_sigma)); else raw (init 1)
+        init_log = (init_sigma if centered else 0.0) * jnp.ones(n_spline_coefs - 1)
         numpyro.sample(
-            f"spline_coefs_raw_{name}",
+            f"spline_coefs_{name}" if centered else f"spline_coefs_raw_{name}",
             dist.TransformedDistribution(
-                dist.Delta(
-                    v=numpyro.param(
-                        f"loc_log_spline_coefs_raw_{name}",
-                        init_value=jnp.zeros(n_spline_coefs - 1),
-                    )
-                ),
+                dist.Delta(v=numpyro.param(
+                    f"loc_log_spline_coefs_centered_{name}" if centered else f"loc_log_spline_coefs_raw_{name}",
+                    init_value=init_log)),
                 transforms=dist.transforms.ExpTransform(),
             ),
         )
     else:
         numpyro.sample(
-            f"spline_coefs_raw_{name}",
+            f"spline_coefs_{name}" if centered else f"spline_coefs_raw_{name}",
             dist.Delta(
                 v=numpyro.param(
-                    f"loc_spline_coefs_{name}",
+                    f"loc_spline_coefs_centered_{name}" if centered else f"loc_spline_coefs_{name}",
                     init_value=jnp.zeros(n_spline_coefs),
                     constraint=dist.constraints.zero_sum(1),
                 ),
